@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>Controle SNES · Super Boxe — Canto do Sossego</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800;900&family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.4.7/dist/peerjs.min.js"></script>
+    <style>
+      :root{--shell:#d3d5da;--dpad:#1b1e26;--lilac:#b59ee6;--lilac-p:#9b7ee0;--purple:#6b21a8;--purple-p:#581c87}
+      *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+      html,body{width:100%;height:100%;overflow:hidden;background:#111827;font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#f8fafc;touch-action:none}
+      .page-wrap{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:max(env(safe-area-inset-top),8px) max(env(safe-area-inset-right),12px) max(env(safe-area-inset-bottom),10px) max(env(safe-area-inset-left),12px);gap:6px}
+      .top-banner{width:100%;max-width:800px;display:flex;align-items:center;justify-content:space-between;gap:10px;background:#1e293b;border:2px solid #334155;border-radius:12px;padding:7px 14px;min-height:44px}
+      .top-banner.connected{background:#13284b;border-color:#facc15}
+      .banner-title{font-family:'Barlow Condensed',sans-serif;font-size:clamp(18px,3.4vw,24px);font-weight:800;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .banner-right{display:flex;align-items:center;gap:8px;flex-shrink:0}
+      .room-label{font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:700;color:#cbd5e1;white-space:nowrap}
+      .top-btn{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);color:#f8fafc;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+      .snes-stage{flex:1;width:100%;display:flex;align-items:center;justify-content:center;min-height:0}
+      .snes-body{position:relative;width:min(96vw,800px);height:min(70vh,340px);min-height:240px;background:linear-gradient(180deg,#e2e4e8 0%,var(--shell) 48%,#b9bcc4 100%);border-radius:150px 150px 145px 145px/145px;box-shadow:0 18px 40px rgba(0,0,0,.55),inset 0 4px 6px rgba(255,255,255,.85),inset 0 -8px 14px rgba(0,0,0,.22);border:3px solid #9ca3af;display:grid;grid-template-columns:1.1fr .8fr 1.2fr;align-items:center;padding:14px 26px}
+      .left-pad-zone,.right-pad-zone{display:flex;align-items:center;justify-content:center}
+      .dpad-well{position:relative;width:clamp(138px,23vw,180px);height:clamp(138px,23vw,180px);border-radius:50%;background:radial-gradient(circle,#a8acb6 0%,#c4c7cf 72%,#9a9ea8 100%);box-shadow:inset 0 4px 8px rgba(0,0,0,.28),0 2px 3px rgba(255,255,255,.7);display:flex;align-items:center;justify-content:center;touch-action:none}
+      .dpad-cross{position:relative;width:80%;height:80%;pointer-events:none}
+      .arm-v,.arm-h{position:absolute;background:linear-gradient(180deg,#2b303c,var(--dpad));border-radius:6px;box-shadow:0 4px 8px rgba(0,0,0,.5),inset 0 2px 2px rgba(255,255,255,.14)}
+      .arm-v{left:33%;top:0;width:34%;height:100%}.arm-h{top:33%;left:0;width:100%;height:34%}
+      .dimple{position:absolute;left:36%;top:36%;width:28%;height:28%;border-radius:50%;background:radial-gradient(circle at 40% 35%,#111318,#242933);box-shadow:inset 0 2px 5px rgba(0,0,0,.7);z-index:2}
+      .arr{position:absolute;z-index:3;width:0;height:0;opacity:.5;transition:opacity .06s}
+      .arr.active{opacity:1;filter:drop-shadow(0 0 4px #facc15)}
+      .arr.l{left:6%;top:50%;transform:translateY(-50%);border-top:9px solid transparent;border-bottom:9px solid transparent;border-right:12px solid #cbd5e1}
+      .arr.r{right:6%;top:50%;transform:translateY(-50%);border-top:9px solid transparent;border-bottom:9px solid transparent;border-left:12px solid #cbd5e1}
+      .arr.u{top:6%;left:50%;transform:translateX(-50%);border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:12px solid #fbbf24}
+      .arr.d{bottom:6%;left:50%;transform:translateX(-50%);border-left:9px solid transparent;border-right:9px solid transparent;border-top:12px solid #4ade80}
+      .dp-lab{position:absolute;z-index:3;font-size:8px;font-weight:800;letter-spacing:.04em;color:#cbd5e1;pointer-events:none}
+      .dp-lab.u{top:20%;left:50%;transform:translateX(-50%)}.dp-lab.d{bottom:20%;left:50%;transform:translateX(-50%)}
+      .center-zone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+      .brand-title{font-family:'Barlow Condensed',sans-serif;font-size:clamp(17px,2.6vw,23px);font-weight:900;letter-spacing:.08em;font-style:italic;color:#4b5563;text-align:center}
+      .brand-sub{font-size:10px;font-weight:700;letter-spacing:.14em;color:#6b7280;text-align:center}
+      .ss-row{display:flex;gap:16px}
+      .pill-wrap{display:flex;flex-direction:column;align-items:center;gap:5px}
+      .pill{width:44px;height:15px;border-radius:999px;background:linear-gradient(180deg,#3f4451,#242832);border:1px solid #181a20;box-shadow:0 3px 5px rgba(0,0,0,.35),inset 0 1px 1px rgba(255,255,255,.2);transform:rotate(-28deg);touch-action:none}
+      .pill.pressed{transform:rotate(-28deg) translateY(2px);background:#111827}
+      .pill-label{font-size:9.5px;font-weight:800;letter-spacing:.06em;color:#4b5563}
+      .face-circle{position:relative;width:clamp(160px,27vw,210px);height:clamp(160px,27vw,210px);border-radius:50%;background:linear-gradient(145deg,#686d78,#4d515b);box-shadow:inset 0 4px 8px rgba(0,0,0,.35),0 2px 4px rgba(255,255,255,.65);transform:rotate(-16deg)}
+      .abxy{--s:clamp(50px,8.4vw,64px);position:absolute;width:var(--s);height:var(--s);border-radius:50%;border:none;display:flex;flex-direction:column;align-items:center;justify-content:center;touch-action:none;transform:rotate(16deg);box-shadow:0 5px 10px rgba(0,0,0,.45),inset 0 2px 3px rgba(255,255,255,.42);transition:transform .05s}
+      .abxy.lilac{background:linear-gradient(180deg,#c6b3f0,var(--lilac));color:#2e1065}
+      .abxy.lilac.pressed{background:var(--lilac-p);transform:rotate(16deg) scale(.92)}
+      .abxy.purple{background:linear-gradient(180deg,#7e22ce,var(--purple));color:#fff}
+      .abxy.purple.pressed{background:var(--purple-p);transform:rotate(16deg) scale(.92)}
+      .b-x{top:6%;left:50%;margin-left:calc(var(--s)/-2)}
+      .b-b{bottom:6%;left:50%;margin-left:calc(var(--s)/-2)}
+      .b-y{left:6%;top:50%;margin-top:calc(var(--s)/-2)}
+      .b-a{right:6%;top:50%;margin-top:calc(var(--s)/-2)}
+      .ltr{font-family:'Barlow Condensed',sans-serif;font-size:clamp(17px,2.8vw,22px);font-weight:900;line-height:1}
+      .act{font-size:8px;font-weight:800;letter-spacing:.02em;opacity:.95;margin-top:1px}
+      .legend{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;font-size:11px;color:#94a3b8}
+      .say{position:fixed;left:50%;top:64px;transform:translateX(-50%);background:rgba(127,29,29,.95);border:2px solid #facc15;border-radius:12px;padding:6px 16px;font-family:'Barlow Condensed',sans-serif;font-size:24px;font-weight:900;color:#fde047;z-index:30;white-space:nowrap}
+      .modal-backdrop{position:fixed;inset:0;background:rgba(9,15,30,.88);display:flex;align-items:center;justify-content:center;padding:16px;z-index:40}
+      .hidden{display:none!important}
+      .modal-card{width:100%;max-width:400px;max-height:92vh;overflow-y:auto;touch-action:pan-y;background:#1e293b;border:1px solid rgba(255,255,255,.16);border-radius:16px;padding:18px 20px;text-align:center}
+      .modal-title{font-family:'Barlow Condensed',sans-serif;font-size:26px;font-weight:800;margin-bottom:6px}
+      .modal-desc{font-size:13px;color:#cbd5e1;margin-bottom:14px}
+      .manual-input{width:100%;padding:12px;font-family:'JetBrains Mono',monospace;font-size:26px;font-weight:700;text-align:center;letter-spacing:.25em;border-radius:10px;border:2px solid #475569;background:#0f172a;color:#facc15;margin-bottom:12px}
+      .char-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:14px}
+      .char-pick{background:#0f172a;border:2px solid #334155;color:#f8fafc;border-radius:10px;padding:10px 8px;font-size:13px;font-weight:700}
+      .char-pick.active{border-color:#facc15;background:rgba(250,204,21,.18);color:#fde047}
+      .modal-actions{display:flex;gap:10px}
+      .modal-btn{flex:1;padding:11px;border-radius:10px;border:none;font-size:14px;font-weight:800}
+      .modal-btn.primary{background:#22c55e;color:#052e16}.modal-btn.secondary{background:rgba(255,255,255,.12);color:#f8fafc}
+      @media (orientation:portrait) and (max-width:600px){
+        .snes-body{width:97vw;height:auto;min-height:360px;border-radius:36px;grid-template-columns:1fr 1fr;gap:12px;padding:16px 10px}
+        .center-zone{grid-column:1/-1;order:-1;gap:8px}
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page-wrap">
+      <div id="top-banner" class="top-banner">
+        <div id="banner-title" class="banner-title">SUPER BOXE · AGUARDANDO TV</div>
+        <div class="banner-right">
+          <span id="room-label" class="room-label">SALA ----</span>
+          <button id="open-char-btn" type="button" class="top-btn">Boxeador</button>
+          <button id="open-manual-btn" type="button" class="top-btn">Sala</button>
+        </div>
+      </div>
+
+      <div class="snes-stage">
+        <div class="snes-body">
+          <div class="left-pad-zone">
+            <div id="dpad" class="dpad-well">
+              <div class="dpad-cross">
+                <div class="arm-v"></div><div class="arm-h"></div><div class="dimple"></div>
+                <div id="arr-l" class="arr l"></div><div id="arr-r" class="arr r"></div>
+                <div id="arr-u" class="arr u"></div><div id="arr-d" class="arr d"></div>
+                <div class="dp-lab u">PROVOCA</div><div class="dp-lab d">GUARDA</div>
+              </div>
+            </div>
+          </div>
+          <div class="center-zone">
+            <div><div class="brand-title">SUPER BOXE</div><div class="brand-sub">CANTO DO SOSSEGO</div></div>
+            <div class="ss-row">
+              <div class="pill-wrap"><button id="btn-select" type="button" class="pill" aria-label="Câmera"></button><span class="pill-label">CÂMERA</span></div>
+              <div class="pill-wrap"><button id="btn-start" type="button" class="pill" aria-label="Start"></button><span class="pill-label">START</span></div>
+            </div>
+          </div>
+          <div class="right-pad-zone">
+            <div class="face-circle">
+              <button id="btn-x" type="button" class="abxy lilac b-x"><span class="ltr">X</span><span class="act">CRUZ. E</span></button>
+              <button id="btn-y" type="button" class="abxy lilac b-y"><span class="ltr">Y</span><span class="act">SOCO E</span></button>
+              <button id="btn-b" type="button" class="abxy purple b-b"><span class="ltr">B</span><span class="act">SOCO D</span></button>
+              <button id="btn-a" type="button" class="abxy purple b-a"><span class="ltr">A</span><span class="act">CRUZ. D</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="legend"><span>◀▶ Anda</span><span>·</span><span>▼ Guarda</span><span>·</span><span>Y/B Soco</span><span>·</span><span>X/A Cruzado</span><span>·</span><span>Caiu? Aperte os botões!</span></div>
+    </div>
+
+    <div id="say" class="say hidden"></div>
+
+    <div id="char-modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-title">ESCOLHER BOXEADOR</div>
+        <p class="modal-desc">Todos têm a mesma força e velocidade. É só visual (e as caretas!).</p>
+        <div id="char-grid" class="char-grid"></div>
+        <div class="modal-actions"><button id="char-close" type="button" class="modal-btn primary">Pronto</button></div>
+      </div>
+    </div>
+
+    <div id="manual-modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-title">CONECTAR NA TV</div>
+        <p class="modal-desc">Digite os 4 números mostrados na tela do jogo.</p>
+        <input id="manual-input" class="manual-input" type="text" inputmode="numeric" maxlength="4" placeholder="1234" />
+        <div class="modal-actions">
+          <button id="manual-cancel" type="button" class="modal-btn secondary">Fechar</button>
+          <button id="manual-connect" type="button" class="modal-btn primary">Conectar</button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (() => {
+        'use strict';
+        const PEER_PREFIX = 'superboxe-';
+        const DEFAULT_CHARS = [
+          { id: 'bia', name: 'Bia', gender: 'F' }, { id: 'lia', name: 'Lia', gender: 'F' }, { id: 'maya', name: 'Maya', gender: 'F' },
+          { id: 'leo', name: 'Léo', gender: 'M' }, { id: 'teo', name: 'Téo', gender: 'M' }, { id: 'caio', name: 'Caio', gender: 'M' },
+        ];
+        const $ = (id) => document.getElementById(id);
+        const topBanner = $('top-banner'), bannerTitle = $('banner-title'), roomLabel = $('room-label');
+        const manualModal = $('manual-modal'), manualInput = $('manual-input');
+        const charModal = $('char-modal'), charGrid = $('char-grid');
+        const sayEl = $('say');
+
+        let peer = null, conn = null, myCharId = 'bia', charList = DEFAULT_CHARS, hb = null, sayT = null;
+        const st = { move: 0, guard: false, taunt: false, sl: 0, sr: 0, cl: 0, cr: 0 };
+
+        function send() {
+          if (conn && conn.open) conn.send({ type: 'input', move: st.move, guard: st.guard, taunt: st.taunt, sl: st.sl, sr: st.sr, cl: st.cl, cr: st.cr });
+        }
+        function say(text, ms = 2200) {
+          sayEl.textContent = text; sayEl.classList.remove('hidden');
+          clearTimeout(sayT); sayT = setTimeout(() => sayEl.classList.add('hidden'), ms);
+        }
+        function renderChars() {
+          charGrid.innerHTML = '';
+          charList.forEach((ch) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'char-pick' + (ch.id === myCharId ? ' active' : '');
+            b.textContent = `${ch.name} (${ch.gender === 'F' ? 'Fem' : 'Masc'})`;
+            b.addEventListener('click', () => {
+              myCharId = ch.id; renderChars();
+              if (conn && conn.open) conn.send({ type: 'setChar', charId: myCharId });
+            });
+            charGrid.appendChild(b);
+          });
+        }
+
+        function connectRoom(code) {
+          const clean = String(code || '').replace(/\D/g, '').slice(0, 4);
+          if (clean.length !== 4) { bannerTitle.textContent = 'DIGITE OS 4 NÚMEROS DA SALA'; return; }
+          roomLabel.textContent = `SALA ${clean}`;
+          bannerTitle.textContent = 'CONECTANDO NA TV...';
+          topBanner.classList.remove('connected');
+          manualModal.classList.add('hidden');
+          if (hb) clearInterval(hb);
+          if (peer) peer.destroy();
+          peer = new window.Peer({ config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] } });
+          peer.on('error', () => { bannerTitle.textContent = 'NÃO ACHEI A TV · CONFIRA O CÓDIGO'; });
+          peer.on('open', () => {
+            conn = peer.connect(`${PEER_PREFIX}${clean}`, { reliable: false });
+            conn.on('open', () => {
+              bannerTitle.textContent = 'CONECTADO · AGUARDANDO RAIA...';
+              topBanner.classList.add('connected');
+              hb = setInterval(send, 90); // batimento: evita botão "preso" se um pacote se perder
+            });
+            conn.on('data', (msg) => {
+              if (!msg) return;
+              if (msg.type === 'assigned') {
+                if (Array.isArray(msg.characters)) charList = msg.characters;
+                myCharId = msg.charId || myCharId;
+                bannerTitle.textContent = `${msg.color.name.toUpperCase()} · LUTADOR ${msg.lane + 1}`;
+                topBanner.style.borderColor = msg.color.hex;
+                renderChars();
+              } else if (msg.type === 'full') {
+                bannerTitle.textContent = 'SALA CHEIA';
+              } else if (msg.type === 'say') {
+                say(msg.text, msg.ms || 2200);
+              } else if (msg.type === 'vibrate' && navigator.vibrate) {
+                navigator.vibrate(msg.ms);
+              }
+            });
+            conn.on('close', () => { bannerTitle.textContent = 'DESCONECTADO DA TV'; topBanner.classList.remove('connected'); if (hb) clearInterval(hb); });
+          });
+        }
+
+        const sala = new URLSearchParams(location.search).get('sala');
+        renderChars();
+        if (sala) connectRoom(sala); else manualModal.classList.remove('hidden');
+        $('open-manual-btn').addEventListener('click', () => manualModal.classList.remove('hidden'));
+        $('manual-cancel').addEventListener('click', () => manualModal.classList.add('hidden'));
+        $('manual-connect').addEventListener('click', () => connectRoom(manualInput.value));
+        $('open-char-btn').addEventListener('click', () => charModal.classList.remove('hidden'));
+        $('char-close').addEventListener('click', () => charModal.classList.add('hidden'));
+
+        /* D-Pad: ◀▶ anda · ▼ guarda · ▲ provoca (diagonais funcionam) */
+        const dpad = $('dpad'); let dpId = null;
+        const arr = { l: $('arr-l'), r: $('arr-r'), u: $('arr-u'), d: $('arr-d') };
+        function updDpad(x, y) {
+          const r = dpad.getBoundingClientRect();
+          const dx = (x - (r.left + r.width / 2)) / (r.width / 2);
+          const dy = (y - (r.top + r.height / 2)) / (r.height / 2);
+          const dead = 0.24;
+          const L = dx < -dead, R = dx > dead, D = dy > dead, U = dy < -dead;
+          st.move = R ? 1 : L ? -1 : 0; st.guard = D; st.taunt = U;
+          arr.l.classList.toggle('active', L); arr.r.classList.toggle('active', R);
+          arr.d.classList.toggle('active', D); arr.u.classList.toggle('active', U);
+          send();
+        }
+        function clearDpad() {
+          st.move = 0; st.guard = false; st.taunt = false;
+          Object.values(arr).forEach((a) => a.classList.remove('active')); send();
+        }
+        dpad.addEventListener('pointerdown', (e) => { e.preventDefault(); dpId = e.pointerId; dpad.setPointerCapture(e.pointerId); updDpad(e.clientX, e.clientY); });
+        dpad.addEventListener('pointermove', (e) => { if (e.pointerId === dpId) updDpad(e.clientX, e.clientY); });
+        const endDp = (e) => { if (e.pointerId !== dpId) return; dpId = null; clearDpad(); };
+        dpad.addEventListener('pointerup', endDp); dpad.addEventListener('pointercancel', endDp);
+
+        /* Botões de soco: contador de toques (não se perde mesmo se um pacote falhar) */
+        function bindPunch(el, key) {
+          let pid = null;
+          el.addEventListener('pointerdown', (e) => {
+            e.preventDefault(); pid = e.pointerId; el.setPointerCapture(e.pointerId);
+            el.classList.add('pressed'); st[key]++; send();
+            if (navigator.vibrate) navigator.vibrate(12);
+          });
+          const rel = (e) => { if (e.pointerId !== pid) return; pid = null; el.classList.remove('pressed'); };
+          el.addEventListener('pointerup', rel); el.addEventListener('pointercancel', rel);
+        }
+        bindPunch($('btn-y'), 'sl'); bindPunch($('btn-b'), 'sr');
+        bindPunch($('btn-x'), 'cl'); bindPunch($('btn-a'), 'cr');
+
+        function bindMeta(el, action) {
+          el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.classList.add('pressed'); if (conn && conn.open) conn.send({ type: 'meta', action }); });
+          const up = () => el.classList.remove('pressed');
+          el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+        }
+        bindMeta($('btn-start'), 'start'); bindMeta($('btn-select'), 'cam');
+      })();
+    </script>
+  </body>
+</html>
