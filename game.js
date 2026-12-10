@@ -219,12 +219,31 @@
     if ('legacyMode' in THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
   }
 
+  const ua = navigator.userAgent || '';
+  const isSmartTv = /SmartTV|Tizen|NetCast|WebTV|HbbTV|Web0S|VIDAA|CrKey|BRAVIA|AFTB|AFTT|AFTS|Shield/i.test(ua);
+  const isMobileOrTv =
+    isSmartTv ||
+    /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua) ||
+    (navigator.maxTouchPoints > 1 && window.innerWidth <= 1200);
+
+  function computeTargetPixelRatio(tier) {
+    if (isSoftwareGl) return 1;
+    const dpr = window.devicePixelRatio || 1;
+    if (tier === 'ultra') {
+      return Math.min(0.65, 768 / Math.max(window.innerWidth, 768));
+    }
+    if (tier === 'light') {
+      return Math.min(0.9, 1180 / Math.max(window.innerWidth, 1180));
+    }
+    return Math.min(dpr, 1.75);
+  }
+
   const mount = $('canvas-mount');
   const renderer = new THREE.WebGLRenderer({
-    antialias: !isSoftwareGl,
+    antialias: !isSoftwareGl && !isSmartTv && window.innerWidth < 1920,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.75));
+  renderer.setPixelRatio(computeTargetPixelRatio('normal'));
   renderer.setSize(window.innerWidth, window.innerHeight);
   if ('outputColorSpace' in renderer && THREE.SRGBColorSpace) {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -242,12 +261,14 @@
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x070c1a);
-  scene.fog = new THREE.FogExp2(0x070c1a, 0.022);
+  const arenaFog = new THREE.FogExp2(0x070c1a, 0.022);
+  scene.fog = arenaFog;
 
   const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 120);
   camera.position.set(4.5, 2.7, 8.6);
 
   // Environment Map procedural (reflexos realistas nos metais, couro das luvas e cetim dos calções)
+  let studioEnvTex = null;
   (function buildStudioEnv() {
     try {
       const pmrem = new THREE.PMREMGenerator(renderer);
@@ -279,7 +300,8 @@
       blueGlow.position.set(10, 3, 2);
       blueGlow.rotation.y = -Math.PI / 2;
       envScene.add(blueGlow);
-      scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+      studioEnvTex = pmrem.fromScene(envScene, 0.04).texture;
+      scene.environment = studioEnvTex;
       envScene.traverse((o) => {
         if (o.geometry) o.geometry.dispose();
         if (o.material) o.material.dispose();
@@ -289,7 +311,8 @@
   })();
 
   // Iluminação 3-pontos + spots dos cantos
-  scene.add(new THREE.HemisphereLight(0xcbe0ff, 0x261d2b, 0.72));
+  const hemiLight = new THREE.HemisphereLight(0xcbe0ff, 0x261d2b, 0.72);
+  scene.add(hemiLight);
 
   const key = new THREE.DirectionalLight(0xfff4e0, 1.18);
   key.position.set(3.2, 10.5, 6.2);
@@ -623,6 +646,7 @@
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
   });
+  const lightCones = [];
   [
     [-4.2, -4.6, 0.26],
     [0, -4.8, 0.3],
@@ -644,6 +668,7 @@
       cone.rotation.z = lx * 0.06;
       cone.rotation.x = -lz * 0.06;
       trussGroup.add(cone);
+      lightCones.push(cone);
     }
   });
 
@@ -692,11 +717,12 @@
   const crowdArm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.055, 0.055, 0.44, 6), new THREE.MeshStandardMaterial({ roughness: 0.75 }), CROWD_N);
   const crowd = [];
 
+  const crowdTiersGroup = new THREE.Group();
+  scene.add(crowdTiersGroup);
+
   (function buildCrowd() {
     const shirt = [0xef4444, 0x3b82f6, 0xfacc15, 0x22c55e, 0xf97316, 0xa855f7, 0xe5e7eb, 0x14b8a6];
     const skins = [0xf1c4a0, 0xc68642, 0x8d5524, 0xe0ac69, 0x6b4226, 0xffdbac];
-    const tiers = new THREE.Group();
-    scene.add(tiers);
     const tierMat = mat(0x17213e, { roughness: 0.9 });
     const add = (x, y, z, rot) => {
       const i = crowd.length;
@@ -713,7 +739,7 @@
       const z = -7.6 - r * 1.05;
       const st = mesh(new THREE.BoxGeometry(27, 0.62, 1.05), tierMat, false);
       st.position.set(0, y - 0.3, z);
-      tiers.add(st);
+      crowdTiersGroup.add(st);
       for (let k = 0; k < 25; k++) add(-11.4 + k * 0.95 + (r % 2) * 0.4, y + 0.3, z + 0.1, 0);
     }
     for (let s = -1; s <= 1; s += 2) {
@@ -722,13 +748,18 @@
         const x = s * (7.8 + r * 1.05);
         const st = mesh(new THREE.BoxGeometry(1.05, 0.62, 14.5), tierMat, false);
         st.position.set(x, y - 0.3, -1);
-        tiers.add(st);
+        crowdTiersGroup.add(st);
         for (let k = 0; k < 10; k++) add(x, y + 0.3, -6.2 + k * 1.2 + (r % 2) * 0.45, s);
       }
     }
     crowdBody.frustumCulled = false;
     crowdHead.frustumCulled = false;
     crowdArm.frustumCulled = false;
+    if (crowdBody.instanceColor) {
+      crowdBody.instanceColor.needsUpdate = true;
+      crowdHead.instanceColor.needsUpdate = true;
+      crowdArm.instanceColor.needsUpdate = true;
+    }
   })();
 
   crowdBody.castShadow = false;
@@ -743,8 +774,9 @@
   const _e = new THREE.Euler();
   let crowdHype = 0.3;
 
-  function updateCrowd(t) {
-    for (let i = 0; i < crowd.length; i++) {
+  function updateCrowd(t, maxCount = CROWD_N, withArms = true) {
+    const n = Math.min(crowd.length, maxCount);
+    for (let i = 0; i < n; i++) {
       const c = crowd[i];
       const jump = Math.abs(Math.sin(t * c.sp + c.ph)) * (0.04 + 0.35 * crowdHype);
       const yaw = c.rot ? (c.rot > 0 ? -Math.PI / 2 : Math.PI / 2) : 0;
@@ -756,21 +788,17 @@
       _p.set(c.x, c.y + 0.84 * c.sc + jump, c.z);
       crowdHead.setMatrixAt(i, _m.compose(_p, _q, _s));
 
-      // Braço erguido vibrando na torcida
-      const armWave = Math.sin(t * (c.sp + 2) + c.ph) * 0.32 * crowdHype;
-      _e.set(armWave, yaw, c.rot ? 0 : 0.25);
-      _q.setFromEuler(_e);
-      _p.set(c.x + (c.rot ? 0 : 0.24), c.y + (0.65 + 0.26 * crowdHype) * c.sc + jump, c.z + (c.rot ? 0.24 : 0));
-      crowdArm.setMatrixAt(i, _m.compose(_p, _q, _s));
+      if (withArms) {
+        const armWave = Math.sin(t * (c.sp + 2) + c.ph) * 0.32 * crowdHype;
+        _e.set(armWave, yaw, c.rot ? 0 : 0.25);
+        _q.setFromEuler(_e);
+        _p.set(c.x + (c.rot ? 0 : 0.24), c.y + (0.65 + 0.26 * crowdHype) * c.sc + jump, c.z + (c.rot ? 0.24 : 0));
+        crowdArm.setMatrixAt(i, _m.compose(_p, _q, _s));
+      }
     }
     crowdBody.instanceMatrix.needsUpdate = true;
     crowdHead.instanceMatrix.needsUpdate = true;
-    crowdArm.instanceMatrix.needsUpdate = true;
-    if (crowdBody.instanceColor) {
-      crowdBody.instanceColor.needsUpdate = true;
-      crowdHead.instanceColor.needsUpdate = true;
-      crowdArm.instanceColor.needsUpdate = true;
-    }
+    if (withArms) crowdArm.instanceMatrix.needsUpdate = true;
   }
 
   // Flashes fotográficos na arquibancada
@@ -1083,7 +1111,7 @@
   const confettiColors = [0xfacc15, 0xef4444, 0x3b82f6, 0x22c55e, 0xf472b6, 0x38bdf8];
   const confetti = [];
   function spawnVictoryConfetti(wx) {
-    const n = isSoftwareGl ? 36 : 95;
+    const n = isSoftwareGl || state.activeTier === 'light' ? 36 : state.activeTier === 'ultra' ? 18 : 95;
     for (let i = 0; i < n; i++) {
       const m = new THREE.Mesh(
         confettiGeo,
@@ -1268,8 +1296,6 @@
 
     const skin = mat(ch.skin, { roughness: 0.56 });
     const skinD = mat(shade(ch.skin, 0.82).getHex(), { roughness: 0.56 });
-    const blush = mat(shade(ch.skin, 0.96).lerp(new THREE.Color(0xff6b8b), 0.38).getHex(), { roughness: 0.65 });
-    const bumpMat = mat(0xf43f5e, { roughness: 0.5 });
     const satin = pmat(cc, { roughness: 0.34, metalness: 0.08, clearcoat: 0.28, clearcoatRoughness: 0.3 });
     const singletMat = new THREE.MeshStandardMaterial({ map: makeSingletTex(corner.hex), roughness: 0.55 });
     const leather = pmat(cc, { roughness: 0.25, metalness: 0.08, clearcoat: 0.52, clearcoatRoughness: 0.24 });
@@ -1577,19 +1603,6 @@
     R.tongue = mesh(new THREE.SphereGeometry(0.05, 8, 6), mat(0xf472b6), false);
     R.mouth.add(R.tongue);
 
-    R.cheeks = [-1, 1].map((s) => {
-      const c = mesh(new THREE.SphereGeometry(0.095, 10, 8), blush, false);
-      c.position.set(0.268, -0.09, s * 0.2);
-      head.add(c);
-      return { c, s };
-    });
-
-    // Galo cômico temporário quando toma um cruzado forte!
-    R.bump = mesh(new THREE.SphereGeometry(0.09, 10, 8), bumpMat, false);
-    R.bump.position.set(0.24, -0.03, 0.24);
-    R.bump.visible = false;
-    head.add(R.bump);
-
     // Estrelinhas girando ao redor da cabeça quando tonto/nocauteado
     R.birds = Array.from({ length: 3 }, () => {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: texStar, transparent: true, depthWrite: false }));
@@ -1636,6 +1649,8 @@
     mode: '1p',
     diff: 'normal',
     cam: '45',
+    qualityMode: 'auto',
+    activeTier: 'normal',
     headgear: false,
     roundTime: 60,
     round: 1,
@@ -1700,7 +1715,7 @@
       flinchT: 0,
       flinchLvl: 0,
       flinchSide: 0,
-      bumpT: 0,
+      lostGuardT: 0,
       fallA: spring(0),
       sp: {
         pitch: spring(),
@@ -1708,11 +1723,9 @@
         lean: spring(),
         twist: spring(),
         squash: spring(),
-        cl: spring(),
-        cr: spring(),
         tail: spring(),
       },
-      ex: { brow: 0.3, eye: 1, bulge: 1, cross: 0, mouth: 0.04, mw: 0.1, tongue: 0, cheekL: 1, cheekR: 1, spiral: 0 },
+      ex: { brow: 0.3, eye: 1, eyeL: 1, eyeR: 1, bulge: 1, cross: 0, mouth: 0.04, mw: 0.1, mTilt: 0, tongue: 0, spiral: 0 },
       ai: { t: 0.3, queue: [], qT: 0, guardT: 0, move: 0, tapT: 0, input: { move: 0, guard: false, taunt: false } },
       root: null,
       rig: null,
@@ -1917,8 +1930,6 @@
       spawnShockwave(hx - att.dir * 0.28, 1.65, 0.15, 0x93c5fd, 2.2, true);
       comicText(pick(['BLOCK!', 'PAREDÃO!']), hx, 2.28, 0.4, '#e5e7eb', 0.65);
       def.sp.lean.v -= 1.2;
-      def.sp.cl.v += 4;
-      def.sp.cr.v += 4;
       vib(def, 20);
       if (def.stamina <= 0) {
         def.stunT = 0.72;
@@ -1955,10 +1966,9 @@
     const cross = p.type === 'cross';
     const side = cross ? -p.side : 0;
 
-    def.flinchT = heavy ? 0.72 : 0.42;
+    def.flinchT = heavy ? 0.78 : 0.45;
     def.flinchLvl = clamp(power / 14, 0.3, 1.6);
     def.flinchSide = side;
-    if (heavy && zone === 'head') def.bumpT = Math.max(def.bumpT, 4.5);
 
     // Molas de reação da cabeça/tronco
     def.sp.pitch.v += clamp(4 + power * 0.46, 4, 14.5) * (zone === 'body' ? 0.38 : 1);
@@ -1968,10 +1978,6 @@
     def.sp.twist.v += -p.side * 3.1 * (cross ? 1.65 : 0.65);
     def.sp.squash.v -= 3.2 + power * 0.26;
     def.sp.tail.v += 8.5;
-
-    const sx = side || (rand(0, 1) > 0.5 ? 1 : -1);
-    (sx > 0 ? def.sp.cr : def.sp.cl).v += 10 + power * 0.62;
-    (sx > 0 ? def.sp.cl : def.sp.cr).v += 3;
 
     // Efeitos visuais de alto impacto
     const hy = zone === 'body' ? 1.15 : 1.83;
@@ -1993,7 +1999,10 @@
       heavy ? 1.15 : 0.85
     );
 
-    if (power >= 16 && zone === 'head') flyMouthguard(hx, 1.75, 0, att.dir * rand(2.2, 4.2));
+    if (power >= 15 && zone === 'head') {
+      flyMouthguard(hx, 1.75, 0, att.dir * rand(2.2, 4.2));
+      def.lostGuardT = 3.2;
+    }
     SFX.hit(clamp(power / 18, 0, 1), zone === 'body');
     if (heavy) SFX.ooh();
 
@@ -2177,7 +2186,7 @@
     F.invuln = Math.max(0, F.invuln - dt);
     F.tauntCd = Math.max(0, F.tauntCd - dt);
     F.flinchT = Math.max(0, F.flinchT - dt);
-    F.bumpT = Math.max(0, F.bumpT - dt);
+    F.lostGuardT = Math.max(0, F.lostGuardT - dt);
     F.stamT = Math.max(0, F.stamT - dt);
     if (!F.punch && F.stamT <= 0 && F.stunT <= 0 && !F.down) {
       F.stamina = Math.min(100, F.stamina + (F.guard ? 9 : 17) * dt);
@@ -2320,7 +2329,7 @@
       if (full) {
         F.health = 100;
         F.kdFight = 0;
-        F.bumpT = 0;
+        F.lostGuardT = 0;
       }
       slots[F.idx].pressQ.length = 0;
       F.ai.queue.length = 0;
@@ -2611,84 +2620,104 @@
   }
 
   /* ======================= ANIMAÇÃO DOS LUTADORES & RINGUE ======================= */
-  function exprTarget(F, e) {
+  function exprTarget(F, e, time) {
     const run = F.punch && F.punch.phase !== 'rec';
-    Object.assign(e, { brow: 0.35, eye: 1, bulge: 1, cross: 0, mouth: 0.04, mw: 0.1, tongue: 0, cL: 1, cR: 1, spiral: 0 });
+    const blink = !run && !F.down && F.flinchT <= 0 && !F.celebrate && ((time * 0.65 + F.idx * 0.43) % 3.6) > 3.48;
+    Object.assign(e, {
+      brow: 0.35,
+      eye: blink ? 0.12 : 1,
+      eyeL: 1,
+      eyeR: 1,
+      bulge: 1,
+      cross: 0,
+      mouth: 0.045,
+      mw: 0.105,
+      mTilt: 0,
+      tongue: 0,
+      spiral: 0,
+    });
     if (F.stamina < 18) {
-      e.mouth = 0.1;
-      e.tongue = 0.45;
-      e.eye = 0.7;
-      e.brow = -0.3;
+      e.mouth = 0.1 + Math.sin(time * 10 + F.idx) * 0.03;
+      e.tongue = 0.58;
+      e.eye = 0.68;
+      e.brow = -0.35;
     }
     if (F.health < 22) {
-      e.cross = 0.5;
-      e.eye = 0.8;
-      e.tongue = Math.max(e.tongue, 0.25);
-      e.brow = -0.2;
+      e.cross = 0.62;
+      e.eye = 0.85;
+      e.eyeL = 1.15;
+      e.eyeR = 0.75;
+      e.tongue = Math.max(e.tongue, 0.35);
+      e.brow = -0.25;
+      e.mTilt = 0.14;
     }
     if (run) {
-      e.brow = 0.72;
-      e.mouth = 0.1;
-      e.mw = 0.14;
-      e.eye = 0.82;
+      e.brow = 0.85;
+      e.mouth = 0.095;
+      e.mw = 0.16;
+      e.eye = 0.8;
     }
     if (F.guard || F.blockT > 0) {
-      e.eye = 0.45;
-      e.brow = 0.6;
-      e.mouth = 0.02;
-      e.mw = 0.12;
+      e.eye = 0.36;
+      e.brow = 0.68;
+      e.mouth = 0.032;
+      e.mw = 0.145;
     }
     if (F.tauntT > 0) {
-      e.eye = 1.1;
-      e.brow = 0.9;
-      e.mouth = 0.07;
-      e.mw = 0.2;
-      e.tongue = 1;
+      e.eye = 1.18;
+      e.brow = 1.05;
+      e.mouth = 0.12;
+      e.mw = 0.21;
+      e.tongue = 1.05;
+      e.mTilt = Math.sin(time * 18) * 0.12;
     }
     if (F.celebrate && !F.down) {
-      e.eye = 0.2;
-      e.brow = -0.1;
-      e.mouth = 0.14;
-      e.mw = 0.2;
+      e.eye = 0.25;
+      e.brow = -0.25;
+      e.mouth = 0.16;
+      e.mw = 0.23;
+      e.tongue = 0.2;
     }
     if (F.flinchT > 0) {
-      const k = clamp(F.flinchT / 0.7, 0, 1);
+      const k = clamp(F.flinchT / 0.78, 0, 1);
       const L = F.flinchLvl;
       if (L < 0.7) {
         e.eye = 0.12;
-        e.brow = -0.7;
-        e.mouth = 0.1;
-        e.mw = 0.08;
-        e.cL = 1.5;
-        e.cR = 1.5;
+        e.brow = -0.78;
+        e.mouth = 0.11;
+        e.mw = 0.11;
+        e.mTilt = F.flinchSide ? F.flinchSide * 0.26 : 0.18;
       } else {
-        e.eye = 1.7;
-        e.bulge = 1.3;
-        e.cross = 0.9;
-        e.brow = -0.9;
-        e.mouth = 0.22;
-        e.mw = 0.17;
-        e.tongue = 0.5;
-        e.cL = 1.9;
-        e.cR = 1.9;
+        // Olhos arregalados / vesgos e bocão aberto de desenho animado no socão!
+        e.eye = 1.85;
+        e.bulge = 1.38;
+        e.cross = 0.95;
+        e.brow = -1.0;
+        e.mouth = 0.25;
+        e.mw = 0.185;
+        e.tongue = 0.62;
+        e.mTilt = F.flinchSide ? F.flinchSide * 0.24 : -0.14;
+        if (F.flinchSide > 0) {
+          e.eyeR = 1.32;
+          e.eyeL = 0.35;
+        } else if (F.flinchSide < 0) {
+          e.eyeL = 1.32;
+          e.eyeR = 0.35;
+        }
       }
-      if (F.flinchSide) {
-        if (F.flinchSide > 0) e.cR = 2.5;
-        else e.cL = 2.5;
-        e[F.flinchSide > 0 ? 'cL' : 'cR'] = 0.8;
-      }
-      if (k < 0.5 && L >= 0.7) {
-        e.eye = 1.2;
-        e.cross = 0.4;
+      if (k < 0.48 && L >= 0.7) {
+        e.eye = 1.25;
+        e.cross = 0.55;
       }
     }
     if (F.down || F.getup > 0) {
-      e.spiral = F.down ? 1 : 0.6;
-      e.tongue = 0.9;
-      e.mouth = 0.13;
-      e.mw = 0.12;
-      e.eye = 1.2;
-      e.brow = -0.6;
+      e.spiral = F.down ? 1 : 0.65;
+      e.tongue = 0.98;
+      e.mouth = 0.145;
+      e.mw = 0.135;
+      e.mTilt = 0.22;
+      e.eye = 1.24;
+      e.brow = -0.68;
     }
     return e;
   }
@@ -2702,7 +2731,7 @@
     if (!R) return;
     const sp = F.sp;
     const e = F.ex;
-    const T = exprTarget(F, F._t || (F._t = {}));
+    const T = exprTarget(F, F._t || (F._t = {}), time);
     const moving = Math.min(1, Math.abs(F.vx) / 2.2);
 
     const p = F.punch;
@@ -2712,17 +2741,13 @@
     stepSpring(sp.lean, F.guard ? -0.12 : F.down ? 0 : -0.05, 150, 9, dt);
     stepSpring(sp.twist, p ? p.side * (p.type === 'cross' ? 0.65 : 0.28) * (p.phase === 'rec' ? 0.3 : 1) : 0, 170, 12, dt);
     stepSpring(sp.squash, 0, 220, 8, dt);
-    stepSpring(sp.cl, 1, 160, 5, dt);
-    stepSpring(sp.cr, 1, 160, 5, dt);
     stepSpring(sp.tail, 0, 90, 4, dt);
     stepSpring(F.fallA, F.down ? 1.52 : 0, F.down ? 70 : 38, F.down ? 7 : 9, dt);
 
     const k = 24;
-    ['brow', 'eye', 'bulge', 'cross', 'mouth', 'mw', 'tongue', 'spiral'].forEach((n) => {
-      e[n] = damp(e[n], T[n], n === 'eye' || n === 'cross' ? 40 : k, dt);
+    ['brow', 'eye', 'eyeL', 'eyeR', 'bulge', 'cross', 'mouth', 'mw', 'mTilt', 'tongue', 'spiral'].forEach((n) => {
+      e[n] = damp(e[n], T[n], n === 'eye' || n === 'cross' ? 42 : k, dt);
     });
-    e.cheekL = damp(e.cheekL, T.cL, 20, dt);
-    e.cheekR = damp(e.cheekR, T.cR, 20, dt);
 
     // Brilho sutil de suor na pele conforme cansaço/vida cai
     R.skin.roughness = lerp(0.56, 0.28, clamp(1 - F.health / 100, 0, 1));
@@ -2759,15 +2784,20 @@
     R.head.scale.set(sq, 1 / Math.max(0.7, sq), sq);
     if (R.hairTail) R.hairTail.rotation.z = -sp.pitch.x * 0.8 + sp.tail.x * 0.4 + 0.1;
 
+    const jitter = F.flinchT > 0 || F.stunT > 0 ? 0.018 : e.cross > 0.2 ? 0.008 : 0;
     R.eyes.forEach((E) => {
-      const open = Math.max(0.06, e.eye);
-      const bl = e.bulge;
+      const sideScale = E.s > 0 ? e.eyeR : e.eyeL;
+      const open = Math.max(0.06, e.eye * sideScale);
+      const bl = e.bulge * lerp(1, sideScale, 0.45);
       E.g.scale.set(bl, open * bl, bl);
-      E.pu.position.z = -E.s * e.cross * 0.04;
-      E.pu.position.y = Math.sin(time * 4 + F.idx) * 0.012 * e.cross;
+      const jz = jitter ? Math.sin(time * 34 + E.s * 2.2) * jitter : 0;
+      const jy = jitter ? Math.cos(time * 28 + E.s * 1.7) * jitter : Math.sin(time * 4 + F.idx) * 0.012 * e.cross;
+      E.pu.position.z = -E.s * e.cross * 0.042 + jz;
+      E.pu.position.y = jy;
       E.iris.position.z = E.pu.position.z;
       E.iris.position.y = E.pu.position.y;
       E.glint.position.z = E.pu.position.z + 0.018;
+      E.glint.position.y = E.pu.position.y + 0.02;
       E.sp.visible = e.spiral > 0.5;
       E.pu.visible = !E.sp.visible;
       E.iris.visible = !E.sp.visible;
@@ -2776,26 +2806,24 @@
     });
 
     R.brows.forEach((B) => {
-      B.b.rotation.x = -e.brow * 0.5 * B.s;
-      B.b.position.y = 0.215 + (e.brow < 0 ? -e.brow * 0.05 : -e.brow * 0.02) + (e.eye > 1.4 ? 0.04 : 0);
+      const asym = F.tauntT > 0 && B.s > 0 ? 0.35 : 0;
+      B.b.rotation.x = (-e.brow + asym) * 0.52 * B.s;
+      B.b.position.y = 0.215 + (e.brow < 0 ? -e.brow * 0.055 : -e.brow * 0.02) + (e.eye > 1.4 ? 0.045 : 0);
     });
 
     R.mouth.scale.set(1, 1, 1);
-    R.mouthIn.scale.set(0.03, Math.max(0.012, e.mouth), e.mw);
-    R.guard.visible = e.mouth > 0.07;
-    R.guard.position.set(0.01, e.mouth * 0.7, 0);
+    R.mouth.rotation.x = e.mTilt;
+    R.mouthIn.scale.set(0.032, Math.max(0.014, e.mouth), e.mw);
+    R.guard.visible = e.mouth > 0.065 && F.lostGuardT <= 0;
+    R.guard.position.set(0.01, e.mouth * 0.68, 0);
     R.guard.scale.set(1, 1, Math.max(0.5, e.mw / 0.1));
-    R.tongue.visible = e.tongue > 0.1;
-    R.tongue.scale.set(0.6, 0.5 * e.tongue, 1.3);
-    R.tongue.position.set(0.02, -e.mouth * 0.8, 0);
-    R.cheeks[0].c.scale.setScalar(Math.max(0.5, e.cheekL * sp.cl.x));
-    R.cheeks[1].c.scale.setScalar(Math.max(0.5, e.cheekR * sp.cr.x));
 
-    // Galo cômico
-    R.bump.visible = F.bumpT > 0;
-    if (R.bump.visible) {
-      const bs = 0.7 + Math.min(0.55, F.bumpT * 0.12);
-      R.bump.scale.setScalar(bs);
+    R.tongue.visible = e.tongue > 0.1;
+    if (R.tongue.visible) {
+      const wag = F.tauntT > 0 ? Math.sin(time * 24) * 0.045 : F.down ? Math.sin(time * 5) * 0.02 : 0;
+      R.tongue.scale.set(0.65, 0.54 * e.tongue, 1.32);
+      R.tongue.position.set(0.022, -e.mouth * 0.78, (F.down ? 0.032 : 0) + wag);
+      R.tongue.rotation.x = F.tauntT > 0 ? Math.sin(time * 24) * 0.32 : 0;
     }
 
     const dizzy = F.down || (F.health < 20 && F.stunT > 0) || F.getup > 0;
@@ -3194,7 +3222,98 @@
     document.querySelectorAll('[data-cam]').forEach((b) => b.classList.toggle('active', b.dataset.cam === state.cam));
     document.querySelectorAll('[data-time]').forEach((b) => b.classList.toggle('active', +b.dataset.time === state.roundTime));
     document.querySelectorAll('[data-gear]').forEach((b) => b.classList.toggle('active', (b.dataset.gear === 'on') === state.headgear));
+    document.querySelectorAll('[data-quality]').forEach((b) => b.classList.toggle('active', b.dataset.quality === state.qualityMode));
     $('cam-btn').textContent = `Câmera: ${CAM_LABELS[state.cam] || '45 Graus'}`;
+  }
+
+  function applyQualityMode(mode, autoTier = 0, persist = true) {
+    if (!['auto', 'normal', 'light', 'ultra'].includes(mode)) mode = 'auto';
+    state.qualityMode = mode;
+
+    let tier = 'normal';
+    if (mode === 'ultra') tier = 'ultra';
+    else if (mode === 'light') tier = 'light';
+    else if (mode === 'auto') {
+      if (autoTier >= 2) tier = 'ultra';
+      else if (autoTier === 1) tier = 'light';
+      else tier = isSmartTv ? 'light' : 'normal';
+    }
+    state.activeTier = tier;
+
+    const isNormal = tier === 'normal';
+    const isUltra = tier === 'ultra';
+
+    renderer.setPixelRatio(computeTargetPixelRatio(tier));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = isUltra ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = isUltra ? 1.0 : 1.08;
+
+    const wantShadows = !isSoftwareGl && isNormal;
+    if (renderer.shadowMap.enabled !== wantShadows) {
+      renderer.shadowMap.enabled = wantShadows;
+      renderer.shadowMap.autoUpdate = wantShadows;
+      key.castShadow = wantShadows;
+      scene.traverse((obj) => {
+        if (obj.material) {
+          if (Array.isArray(obj.material)) obj.material.forEach((m) => (m.needsUpdate = true));
+          else obj.material.needsUpdate = true;
+        }
+      });
+    } else {
+      key.castShadow = wantShadows;
+    }
+
+    scene.environment = isNormal ? studioEnvTex : null;
+    scene.fog = isNormal ? arenaFog : null;
+    rimRed.visible = isNormal;
+    rimBlue.visible = isNormal;
+    ringSpot.visible = isNormal;
+    hemiLight.intensity = isUltra ? 1.08 : tier === 'light' ? 0.94 : 0.72;
+    key.intensity = isUltra ? 1.05 : tier === 'light' ? 1.15 : 1.18;
+
+    lightCones.forEach((c) => {
+      c.visible = isNormal;
+    });
+    trussGroup.visible = !isUltra;
+
+    const showCrowd = !isUltra;
+    crowdTiersGroup.visible = showCrowd;
+    crowdBody.visible = showCrowd;
+    crowdHead.visible = showCrowd;
+    crowdArm.visible = isNormal;
+    const crowdCount = isNormal ? CROWD_N : Math.floor(CROWD_N * 0.5);
+    crowdBody.count = crowdCount;
+    crowdHead.count = crowdCount;
+    crowdArm.count = isNormal ? CROWD_N : 0;
+    if (showCrowd) updateCrowd(state.time, crowdCount, isNormal);
+
+    if (isUltra) {
+      crowdFlashes.forEach((f) => {
+        f.life = 0;
+        f.sp.material.opacity = 0;
+      });
+    }
+
+    if (persist) {
+      try {
+        localStorage.setItem('superboxe_quality', mode);
+      } catch (_) {}
+    }
+
+    const qBtn = $('quality-btn');
+    if (qBtn) {
+      if (mode === 'auto') {
+        qBtn.textContent =
+          tier === 'ultra' ? 'Gráficos: Ultra Leve (Auto)' : tier === 'light' ? 'Gráficos: Leve (Auto)' : 'Gráficos: Auto';
+      } else if (mode === 'ultra') {
+        qBtn.textContent = 'Gráficos: Ultra Leve';
+      } else if (mode === 'light') {
+        qBtn.textContent = 'Gráficos: Leve (TV)';
+      } else {
+        qBtn.textContent = 'Gráficos: Normal (PC)';
+      }
+    }
+    document.querySelectorAll('[data-quality]').forEach((b) => b.classList.toggle('active', b.dataset.quality === mode));
   }
 
   function cycleChar(i, d) {
@@ -3321,6 +3440,11 @@
       renderLobby();
     })
   );
+  document.querySelectorAll('[data-quality]').forEach((b) =>
+    b.addEventListener('click', () => {
+      applyQualityMode(b.dataset.quality, 0, true);
+    })
+  );
 
   $('start-btn').addEventListener('click', startMatch);
   $('rematch-btn').addEventListener('click', startMatch);
@@ -3330,6 +3454,11 @@
   $('resume-btn').addEventListener('click', resumeGame);
   $('pause-btn').addEventListener('click', () => (state.paused ? resumeGame() : pauseGame()));
   $('cam-btn').addEventListener('click', cycleCam);
+  $('quality-btn').addEventListener('click', () => {
+    const order = ['auto', 'light', 'ultra', 'normal'];
+    const next = order[(order.indexOf(state.qualityMode) + 1) % order.length];
+    applyQualityMode(next, 0, true);
+  });
 
   ['mute-btn', 'lobby-mute-btn'].forEach((id) =>
     $(id).addEventListener('click', () => {
@@ -3436,6 +3565,7 @@
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
+    renderer.setPixelRatio(computeTargetPixelRatio(state.activeTier));
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
@@ -3463,11 +3593,39 @@
   }
 
   let last = performance.now();
+  let perfSampleCount = 0;
+  let perfSampleSum = 0;
+  let slowWindowStreak = 0;
+  let crowdAccum = 0;
+
   function tick() {
     const now = performance.now();
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const realFrameMs = now - last;
+    const dt = Math.min(0.05, realFrameMs / 1000);
     last = now;
     state.time += dt;
+
+    // Monitor automático de FPS em 2 estágios para Smart TVs / dispositivos antigos
+    if (!isSoftwareGl && state.qualityMode === 'auto' && state.activeTier !== 'ultra' && realFrameMs < 250) {
+      perfSampleCount += 1;
+      perfSampleSum += realFrameMs;
+      if (perfSampleCount >= 30) {
+        const avgMs = perfSampleSum / perfSampleCount;
+        perfSampleCount = 0;
+        perfSampleSum = 0;
+        const thresholdMs = state.activeTier === 'normal' ? 40 : 48;
+        if (avgMs > thresholdMs) {
+          slowWindowStreak += 1;
+          if (slowWindowStreak >= 2) {
+            slowWindowStreak = 0;
+            const nextAutoTier = state.activeTier === 'normal' ? 1 : 2;
+            applyQualityMode('auto', nextAutoTier, false);
+          }
+        } else {
+          slowWindowStreak = 0;
+        }
+      }
+    }
 
     let sim = dt;
     if (state.paused) sim = 0;
@@ -3495,8 +3653,17 @@
     }
 
     animateRopes(state.time, dt);
-    updateCrowd(state.time);
-    updateCrowdFlashes(dt);
+    if (state.activeTier === 'normal') {
+      updateCrowd(state.time, CROWD_N, true);
+      updateCrowdFlashes(dt);
+    } else if (state.activeTier === 'light') {
+      crowdAccum += dt;
+      if (crowdAccum >= 0.08) {
+        crowdAccum = 0;
+        updateCrowd(state.time, Math.floor(CROWD_N * 0.5), false);
+      }
+      updateCrowdFlashes(dt);
+    }
     updateCamera(dt, state.time);
     updateHud();
     renderer.render(scene, camera);
@@ -3507,6 +3674,16 @@
 
   /* ======================= INICIALIZAÇÃO ======================= */
   rebuildFighters();
+  try {
+    const savedQuality = localStorage.getItem('superboxe_quality');
+    if (savedQuality && ['auto', 'normal', 'light', 'ultra'].includes(savedQuality)) {
+      applyQualityMode(savedQuality, 0, false);
+    } else {
+      applyQualityMode(isMobileOrTv ? 'auto' : 'normal', 0, false);
+    }
+  } catch (_) {
+    applyQualityMode('normal', 0, false);
+  }
   renderLobby();
   syncMute();
   if (!isSoftwareGl && renderer.compile) {
@@ -3525,7 +3702,7 @@
   }
 
   if (params.has('debug')) {
-    window.__boxe = { camera, ref, state, fighters, slots, startMatch, knockdown, landHit, PUNCH, endRound, SFX };
+    window.__boxe = { camera, ref, state, fighters, slots, startMatch, knockdown, landHit, PUNCH, endRound, SFX, applyQualityMode };
   }
 
   tick();
